@@ -298,55 +298,34 @@ with tab1:
 
     with c2:
         st.markdown("#### 마포구 동별 가성비 분포 지도")
-        map_df = view_df.dropna(subset=["lat", "lon"])
-        if hasattr(px, "scatter_map"):
-            fig_map = px.scatter_map(
-                map_df,
-                lat="lat",
-                lon="lon",
-                size="가성비지수",
-                color="예산충족",
-                hover_name="동",
-                hover_data={
-                    "적용주거비(만원)": True,
-                    "기준월주거비(만원)": True,
-                    "인프라종합점수": True,
-                    "가성비지수": True,
-                    "lat": False,
-                    "lon": False,
-                },
-                color_discrete_map={"예산 내": "#2563EB", "예산 초과": "#EF4444"},
-                zoom=12.3,
-                height=420,
-            )
-            fig_map.update_layout(
-                map_style="carto-positron",
-                margin=dict(l=0, r=0, t=10, b=0),
-            )
-        else:
-            fig_map = px.scatter_mapbox(
-                map_df,
-                lat="lat",
-                lon="lon",
-                size="가성비지수",
-                color="예산충족",
-                hover_name="동",
-                hover_data={
-                    "적용주거비(만원)": True,
-                    "기준월주거비(만원)": True,
-                    "인프라종합점수": True,
-                    "가성비지수": True,
-                    "lat": False,
-                    "lon": False,
-                },
-                color_discrete_map={"예산 내": "#2563EB", "예산 초과": "#EF4444"},
-                zoom=12.3,
-                height=420,
-            )
-            fig_map.update_layout(
-                mapbox_style="carto-positron",
-                margin=dict(l=0, r=0, t=10, b=0),
-            )
+        map_df = view_df.dropna(subset=["lat", "lon"]).copy()
+        map_df["마커크기"] = map_df["가성비지수"].clip(lower=10.0)
+        fig_map = px.scatter_map(
+            map_df,
+            lat="lat",
+            lon="lon",
+            size="마커크기",
+            size_max=28,
+            color="예산충족",
+            hover_name="동",
+            hover_data={
+                "적용주거비(만원)": True,
+                "기준월주거비(만원)": True,
+                "인프라종합점수": True,
+                "가성비지수": True,
+                "마커크기": False,
+                "lat": False,
+                "lon": False,
+            },
+            color_discrete_map={"예산 내": "#2563EB", "예산 초과": "#EF4444"},
+            center={"lat": 37.5545, "lon": 126.9250},
+            zoom=11.8,
+            height=420,
+        )
+        fig_map.update_layout(
+            map_style="open-street-map",
+            margin=dict(l=0, r=0, t=10, b=0),
+        )
         st.plotly_chart(fig_map, width="stretch")
 
 with tab2:
@@ -367,31 +346,4 @@ with tab2:
     fig_radar.update_layout(
         polar=dict(radialaxis=dict(visible=True, range=[0, 100])),
         height=450,
-        margin=dict(l=40, r=40, t=30, b=30),
-    )
-    st.plotly_chart(fig_radar, width="stretch")
-
-with tab3:
-    st.markdown("#### 전체 행정동 세부 지표 및 시설 수")
-    show_cols = [
-        "순위",
-        "동",
-        "적용주거비(만원)",
-        "기준월주거비(만원)",
-        "예산충족",
-        "인프라종합점수",
-        "인구대비인프라점수",
-        "가성비지수",
-        "인구수",
-        "아파트매매중위(만원)",
-        "아파트전월세기준(만원)",
-        "연립다세대매매중위(만원)",
-        "연립다세대전월세기준(만원)",
-        "대규모점포",
-        "학원교습소",
-        "학교",
-        "공원체육시설",
-        "사회복지시설",
-    ]
-    available_cols = [col for col in show_cols if col in view_df.columns]
-    st.dataframe(view_df[available_cols], width="stretch", hide_index=True)
+        margin=dict
