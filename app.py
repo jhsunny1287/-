@@ -99,6 +99,12 @@ def load_mapo_dataset() -> pd.DataFrame:
     return processor.load_and_aggregate()
 
 
+@st.cache_data
+def run_keyword_search(keyword: str) -> pd.DataFrame:
+    processor = MapoDataProcessor(".")
+    return processor.search_keyword_dongs(keyword)
+
+
 def get_best_infrastructure_tag(row: pd.Series) -> str:
     scores = {
         "쇼핑 우수": row["쇼핑점수"],
@@ -211,6 +217,48 @@ st.info(
     f"현재({budget}만 원): **{result_df.iloc[0]['동']}** 1위  |  "
     f"여유(+15만 원): **{high_df.iloc[0]['동']}** 1위"
 )
+
+st.markdown("---")
+st.subheader("🔎 원하는 검색어로 최다 동 집계 및 추천")
+search_query = st.text_input(
+    "찾고 싶은 시설·키워드를 입력해 보세요",
+    placeholder="예: 마트, 학원, 수영, 초등, 어린이집, 공원, 복지관",
+)
+
+if search_query.strip():
+    kw_df = run_keyword_search(search_query.strip())
+    if kw_df.empty:
+        st.warning(f"'{search_query.strip()}' 키워드와 일치하는 시설 데이터가 마포구 행정동에서 발견되지 않았습니다.")
+    else:
+        merged_kw = kw_df.merge(
+            view_df[["동", "적용주거비(만원)", "예산충족", "인프라종합점수", "가성비지수"]],
+            on="동",
+            how="left",
+        )
+        top_kw_dong = merged_kw.iloc[0]["동"]
+        top_kw_cnt = int(merged_kw.iloc[0]["매칭건수"])
+        st.success(
+            f"📌 **'{search_query.strip()}' 검색 최다 추천 동은 '{top_kw_dong}' ({top_kw_cnt}건)**입니다. "
+            f"적용 주거비 {merged_kw.iloc[0]['적용주거비(만원)']}만 원 · 가성비 {merged_kw.iloc[0]['가성비지수']}점"
+        )
+
+        kw_c1, kw_c2 = st.columns([1, 1.3])
+        with kw_c1:
+            top_kw_chart = merged_kw.head(8).iloc[::-1]
+            fig_kw = px.bar(
+                top_kw_chart,
+                x="매칭건수",
+                y="동",
+                orientation="h",
+                color="매칭건수",
+                color_continuous_scale="Blues",
+                title=f"'{search_query.strip()}' 동별 매칭 건수 TOP 8",
+            )
+            fig_kw.update_layout(height=320, margin=dict(l=10, r=10, t=35, b=10), showlegend=False)
+            st.plotly_chart(fig_kw, width="stretch")
+
+        with kw_c2:
+            st.dataframe(merged_kw, width="stretch", hide_index=True, height=320)
 
 tab1, tab2, tab3 = st.tabs(
     ["📊 종합 분석 & 지도", "🕸️ 상위 지역 세부 지표 비교", "📋 전체 데이터 순위표"]
