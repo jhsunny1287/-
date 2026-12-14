@@ -184,17 +184,4 @@ view_df["lon"] = coords.map(lambda c: c[1])
 st.subheader("🏆 내 조건 맞춤 추천 TOP 3")
 top3 = view_df.head(3)
 cols = st.columns(len(top3))
-medals = ["🥇 1위 추천", "🥈 2위 추천", "🥉 3위 추천"]
-
-for idx, (_, row) in enumerate(top3.iterrows()):
-    card_cls = "rank-card gold" if idx == 0 else "rank-card"
-    best_tag = get_best_infrastructure_tag(row)
-    with cols[idx]:
-        st.markdown(
-            f"""
-            <div class="{card_cls}">
-                <span class="rank-badge">{medals[idx]} · {row['예산충족']} · {best_tag}</span>
-                <div class="rank-title">{row['동']}</div>
-                <div class="rank-score">가성비 {row['가성비지수']}점</div>
-                <div class="rank-sub">
-                    인프라 종합 <b>{row['인프라종합점수']}점</b> · 적용 주거비 <b>{row
+medals =
