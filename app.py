@@ -1,223 +1,326 @@
-import os
-import re
-import zipfile
-import numpy as np
+import streamlit as st
 import pandas as pd
+import plotly.express as px
+import plotly.graph_objects as go
+from analyzer import MapoDataProcessor, QualityOfLifeAnalyzer, DONG_COORDS
 
-MAPO_DONGS = {
-    "공덕동": 115, "아현동": 110, "도화동": 105, "용강동": 110, "토정동": 100,
-    "마포동": 105, "대흥동": 95, "염리동": 105, "노고산동": 88, "신수동": 92,
-    "현석동": 98, "구수동": 90, "창전동": 92, "상수동": 95, "하중동": 95,
-    "신정동": 90, "당인동": 90, "서교동": 105, "동교동": 102, "합정동": 108,
-    "망원동": 85, "연남동": 96, "성산동": 82, "중동": 80, "상암동": 100,
-    "신공덕동": 108,
-}
+st.set_page_config(
+    page_title="마포구 주거비 대비 삶의 질 분석",
+    page_icon="🏙️",
+    layout="wide",
+    initial_sidebar_state="expanded",
+)
 
-DONG_COORDS = {
-    "공덕동": (37.5445, 126.9515), "아현동": (37.5540, 126.9565), "도화동": (37.5415, 126.9465),
-    "용강동": (37.5410, 126.9410), "토정동": (37.5395, 126.9390), "마포동": (37.5385, 126.9445),
-    "대흥동": (37.5495, 126.9430), "염리동": (37.5485, 126.9475), "노고산동": (37.5545, 126.9370),
-    "신수동": (37.5475, 126.9345), "현석동": (37.5445, 126.9325), "구수동": (37.5465, 126.9315),
-    "창전동": (37.5495, 126.9295), "상수동": (37.5475, 126.9225), "하중동": (37.5450, 126.9275),
-    "신정동": (37.5460, 126.9300), "당인동": (37.5440, 126.9185), "서교동": (37.5535, 126.9210),
-    "동교동": (37.5585, 126.9245), "합정동": (37.5490, 126.9135), "망원동": (37.5565, 126.9055),
-    "연남동": (37.5625, 126.9255), "성산동": (37.5645, 126.9085), "중동": (37.5685, 126.9125),
-    "상암동": (37.5785, 126.8915), "신공덕동": (37.5455, 126.9565),
-}
+st.markdown(
+    """
+    <style>
+        .main-banner {
+            background: linear-gradient(135deg, #1E3A8A 0%, #2563EB 100%);
+            padding: 1.5rem 1.9rem;
+            border-radius: 14px;
+            color: #FFFFFF;
+            margin-bottom: 1.2rem;
+            box-shadow: 0 6px 18px rgba(30, 58, 138, 0.16);
+        }
+        .main-banner h1 {
+            margin: 0;
+            font-size: 1.7rem;
+            font-weight: 700;
+            line-height: 1.3;
+        }
+        .main-banner p {
+            margin: 0.45rem 0 0 0;
+            opacity: 0.92;
+            font-size: 0.95rem;
+        }
+        .rank-card {
+            background-color: #FFFFFF;
+            border: 1px solid #E2E8F0;
+            border-top: 5px solid #2563EB;
+            border-radius: 12px;
+            padding: 1.1rem 1.25rem;
+            box-shadow: 0 2px 8px rgba(15, 23, 42, 0.05);
+            height: 100%;
+        }
+        .rank-card.gold {
+            border-top-color: #F59E0B;
+            background: linear-gradient(180deg, #FFFBEB 0%, #FFFFFF 35%);
+        }
+        .rank-badge {
+            display: inline-block;
+            background: #EFF6FF;
+            color: #1D4ED8;
+            font-weight: 700;
+            font-size: 0.78rem;
+            padding: 3px 10px;
+            border-radius: 999px;
+            margin-bottom: 8px;
+        }
+        .rank-card.gold .rank-badge {
+            background: #FEF3C7;
+            color: #B45309;
+        }
+        .rank-title {
+            font-size: 1.35rem;
+            font-weight: 700;
+            color: #0F172A;
+            margin: 2px 0;
+        }
+        .rank-score {
+            font-size: 1.55rem;
+            font-weight: 800;
+            color: #2563EB;
+            margin: 4px 0;
+        }
+        .rank-sub {
+            font-size: 0.85rem;
+            color: #475569;
+            line-height: 1.45;
+        }
+    </style>
+    """,
+    unsafe_allow_html=True,
+)
+
+st.markdown(
+    """
+    <div class="main-banner">
+        <h1>🏙️ 공공데이터 기반 마포구 주거비 대비 삶의 질 분석</h1>
+        <p>팀 코드에러 · 서울시 마포구 생활 인프라(쇼핑·교육·여가·복지) · 실거래가 · 동별인구 시뮬레이터</p>
+    </div>
+    """,
+    unsafe_allow_html=True,
+)
 
 
-class MapoDataProcessor:
-    def __init__(self, base_dir: str = "."):
-        self.base_dir = base_dir
-        self._prepare_dir()
+@st.cache_data
+def load_mapo_dataset() -> pd.DataFrame:
+    processor = MapoDataProcessor(".")
+    return processor.load_and_aggregate()
 
-    def _prepare_dir(self):
-        zip_path = os.path.join(self.base_dir, "마포구 편의시설.zip")
-        extract_dir = os.path.join(self.base_dir, "extracted_data")
-        if os.path.exists(zip_path) and not os.path.exists(extract_dir):
-            with zipfile.ZipFile(zip_path, "r") as zf:
-                zf.extractall(extract_dir)
 
-    def _find_files(self, keyword: str = "", folder_hint: str | None = None, exts=(".csv", ".xlsx", ".xls")) -> list[str]:
-        matched = []
-        for root, _, files in os.walk(self.base_dir):
-            if folder_hint and folder_hint not in root:
-                continue
-            for fname in sorted(files):
-                if fname.startswith("~$"):
-                    continue
-                low = fname.lower()
-                if low.endswith(exts) and (not keyword or keyword in fname or (folder_hint and folder_hint in root)):
-                    matched.append(os.path.join(root, fname))
-        return matched
+def get_best_infrastructure_tag(row: pd.Series) -> str:
+    scores = {
+        "쇼핑 우수": row["쇼핑점수"],
+        "교육 우수": row["교육점수"],
+        "여가·체육 우수": row["여가점수"],
+        "복지 우수": row["복지점수"],
+        "인구대비 체감 우수": row.get("인구대비인프라점수", 50.0),
+    }
+    return max(scores, key=scores.get)
 
-    def _find_first_file(self, keyword: str, folder_hint: str | None = None) -> str:
-        files = self._find_files(keyword=keyword, folder_hint=folder_hint)
-        if not files:
-            raise FileNotFoundError(f"'{keyword}' 관련 파일을 찾을 수 없습니다.")
-        return files[0]
 
-    def _read_table_safe(self, path: str, skiprows: int = 0) -> pd.DataFrame:
-        ext = os.path.splitext(path)[1].lower()
-        if ext in (".xlsx", ".xls"):
-            return pd.read_excel(path, skiprows=skiprows)
-        for enc in ("cp949", "utf-8-sig", "euc-kr", "utf-8"):
-            try:
-                return pd.read_csv(path, encoding=enc, skiprows=skiprows)
-            except UnicodeDecodeError:
-                continue
-        raise ValueError(f"인코딩을 읽을 수 없습니다: {path}")
+try:
+    raw_df = load_mapo_dataset()
+    analyzer = QualityOfLifeAnalyzer(raw_df)
+except Exception as e:
+    st.error(f"데이터 로드 중 오류가 발생했습니다: {e}")
+    st.stop()
 
-    def _read_real_estate_file(self, path: str) -> pd.DataFrame:
-        for skip in (0, 12, 13, 14, 15, 16, 17):
-            try:
-                df = self._read_table_safe(path, skiprows=skip)
-                cols_str = " ".join(str(c) for c in df.columns)
-                if any(k in cols_str for k in ("시군구", "법정동", "거래금액", "보증금", "월세", "단지명")):
-                    return df
-            except Exception:
-                continue
-        return self._read_table_safe(path, skiprows=0)
+with st.sidebar:
+    st.header("🎛️ 내 조건 및 우선순위")
+    budget = st.slider(
+        "희망 최대 월 주거비 (만원)",
+        min_value=75,
+        max_value=130,
+        value=100,
+        step=5,
+    )
 
-    @staticmethod
-    def _clean_number(series: pd.Series) -> pd.Series:
-        cleaned = (
-            series.astype(str)
-            .str.replace(",", "", regex=False)
-            .str.replace("만원", "", regex=False)
-            .str.strip()
+    st.markdown("---")
+    st.subheader("생활 인프라 중요도 (0~10)")
+    w_shop = st.slider("🛒 쇼핑·생활 (대규모점포)", 0, 10, 5)
+    w_edu = st.slider("🎓 교육·학습 (학교·학원)", 0, 10, 8)
+    w_park = st.slider("🏃 여가·건강 (공원체육시설)", 0, 10, 6)
+    w_wel = st.slider("🤝 돌봄·복지 (사회복지시설)", 0, 10, 4)
+
+    st.markdown("---")
+    st.subheader("인구·실거래가 반영 설정")
+    pop_weight = st.slider("👥 인구 대비 인프라 체감 반영", 0.0, 0.6, 0.2, step=0.05)
+    real_estate_blend = st.slider("🏠 실거래가 주거비 반영 비중", 0.0, 1.0, 0.4, step=0.1)
+
+    st.markdown("---")
+    only_within = st.checkbox("예산 내 지역만 필터링해서 보기", value=False)
+
+weights = {"쇼핑": w_shop, "교육": w_edu, "여가": w_park, "복지": w_wel}
+
+try:
+    result_df = analyzer.evaluate(
+        weights,
+        float(budget),
+        pop_weight=pop_weight,
+        real_estate_blend=real_estate_blend,
+    )
+    low_df = analyzer.evaluate(
+        weights,
+        float(max(75, budget - 15)),
+        pop_weight=pop_weight,
+        real_estate_blend=real_estate_blend,
+    )
+    high_df = analyzer.evaluate(
+        weights,
+        float(budget + 15),
+        pop_weight=pop_weight,
+        real_estate_blend=real_estate_blend,
+    )
+except ValueError as ve:
+    st.warning(str(ve))
+    st.stop()
+
+view_df = (
+    result_df[result_df["예산충족"] == "예산 내"].reset_index(drop=True)
+    if only_within
+    else result_df.copy()
+)
+
+if view_df.empty:
+    st.info("선택한 월 주거비 예산 조건에 맞는 행정동이 없습니다. 예산을 늘리거나 필터를 해제해 보세요.")
+    st.stop()
+
+coords = view_df["동"].map(lambda d: DONG_COORDS.get(d, (None, None)))
+view_df["lat"] = coords.map(lambda c: c[0])
+view_df["lon"] = coords.map(lambda c: c[1])
+
+st.subheader("🏆 내 조건 맞춤 추천 TOP 3")
+top3 = view_df.head(3)
+cols = st.columns(len(top3))
+medals = ["🥇 1위 추천", "🥈 2위 추천", "🥉 3위 추천"]
+
+for idx, (_, row) in enumerate(top3.iterrows()):
+    card_cls = "rank-card gold" if idx == 0 else "rank-card"
+    best_tag = get_best_infrastructure_tag(row)
+    with cols[idx]:
+        st.markdown(
+            f"""
+            <div class="{card_cls}">
+                <span class="rank-badge">{medals[idx]} · {row['예산충족']} · {best_tag}</span>
+                <div class="rank-title">{row['동']}</div>
+                <div class="rank-score">가성비 {row['가성비지수']}점</div>
+                <div class="rank-sub">
+                    인프라 종합 <b>{row['인프라종합점수']}점</b> · 적용 주거비 <b>{row['적용주거비(만원)']}만 원</b>
+                </div>
+            </div>
+            """,
+            unsafe_allow_html=True,
         )
-        return pd.to_numeric(cleaned, errors="coerce")
 
-    @staticmethod
-    def normalize_dong(text):
-        if pd.isna(text):
-            return None
-        for cand in re.findall(r"([가-힣]+)[0-9]?동", str(text)):
-            dong = cand + "동"
-            if dong in MAPO_DONGS:
-                return dong
-        return None
+st.write("")
+st.info(
+    f"💡 **예산 변화 시나리오 비교** — "
+    f"긴축(-15만 원): **{low_df.iloc[0]['동']}** 1위  |  "
+    f"현재({budget}만 원): **{result_df.iloc[0]['동']}** 1위  |  "
+    f"여유(+15만 원): **{high_df.iloc[0]['동']}** 1위"
+)
 
-    @staticmethod
-    def _nearest_dong(lat, lon):
-        if pd.isna(lat) or pd.isna(lon):
-            return None
-        dongs = list(DONG_COORDS.keys())
-        coords = np.array(list(DONG_COORDS.values()), dtype=float)
-        target = np.array([float(lat), float(lon)], dtype=float)
-        return dongs[int(np.argmin(np.linalg.norm(coords - target, axis=1)))]
+tab1, tab2, tab3 = st.tabs(
+    ["📊 종합 분석 & 지도", "🕸️ 상위 지역 세부 지표 비교", "📋 전체 데이터 순위표"]
+)
 
-    def _aggregate_real_estate(self, folder_hint: str, value_keywords: tuple[str, ...], out_col: str) -> pd.Series:
-        files = self._find_files(keyword="", folder_hint=folder_hint)
-        if not files:
-            return pd.Series(dtype=float, name=out_col)
-
-        frames = []
-        for fpath in files:
-            df = self._read_real_estate_file(fpath)
-            dong_col = next((c for c in df.columns if any(k in str(c) for k in ("법정동", "행정동", "동명", "시군구", "주소"))), None)
-            if dong_col is None:
-                continue
-            df["동"] = df[dong_col].apply(self.normalize_dong)
-
-            val_col = next((c for c in df.columns if any(k in str(c) for k in value_keywords)), None)
-            if val_col is None:
-                continue
-            df["금액"] = self._clean_number(df[val_col])
-            sub = df.dropna(subset=["동", "금액"])
-            if not sub.empty:
-                frames.append(sub[["동", "금액"]])
-
-        if not frames:
-            return pd.Series(dtype=float, name=out_col)
-
-        merged = pd.concat(frames, ignore_index=True)
-        return merged.groupby("동")["금액"].median().round(0).rename(out_col)
-
-    def _load_population(self) -> pd.Series:
-        files = self._find_files(keyword="동별인구")
-        if not files:
-            return pd.Series(dtype=float, name="인구수")
-
-        df = self._read_table_safe(files[0])
-        dong_col = next((c for c in df.columns if "동" in str(c) and "코드" not in str(c)), df.columns[0])
-        pop_col = next(
-            (c for c in df.columns if any(k in str(c) for k in ("계", "총인구", "인구수", "합계"))),
-            df.columns[1] if len(df.columns) > 1 else df.columns[0],
+with tab1:
+    c1, c2 = st.columns([1.15, 1])
+    with c1:
+        st.markdown("#### 상위 10개 동 가성비 vs 인프라 점수")
+        top10 = view_df.head(10).iloc[::-1]
+        fig_bar = go.Figure()
+        fig_bar.add_trace(
+            go.Bar(
+                y=top10["동"],
+                x=top10["가성비지수"],
+                name="가성비 지수",
+                orientation="h",
+                marker_color="#2563EB",
+            )
         )
-        df["동"] = df[dong_col].apply(self.normalize_dong)
-        df["인구수"] = self._clean_number(df[pop_col])
-        sub = df.dropna(subset=["동", "인구수"])
-        if sub.empty:
-            return pd.Series(dtype=float, name="인구수")
-        return sub.groupby("동")["인구수"].max().rename("인구수")
-
-    def load_and_aggregate(self) -> pd.DataFrame:
-        df_store = self._read_table_safe(self._find_first_file("대규모점포"))
-        if "영업상태명" in df_store.columns:
-            df_store = df_store[df_store["영업상태명"].astype(str).str.contains("영업", na=False)]
-        df_store["동"] = df_store.get("지번주소", pd.Series(dtype=str)).apply(self.normalize_dong).fillna(
-            df_store.get("도로명주소", pd.Series(dtype=str)).apply(self.normalize_dong)
+        fig_bar.add_trace(
+            go.Bar(
+                y=top10["동"],
+                x=top10["인프라종합점수"],
+                name="인프라 종합점수",
+                orientation="h",
+                marker_color="#10B981",
+            )
         )
-        s_store = df_store.dropna(subset=["동"]).groupby("동").size().rename("대규모점포")
-
-        df_acad = self._read_table_safe(self._find_first_file("학원"))
-        if "등록상태명" in df_acad.columns:
-            df_acad = df_acad[df_acad["등록상태명"] == "개원"]
-        df_acad["동"] = df_acad.get("도로명상세주소", pd.Series(dtype=str)).apply(self.normalize_dong).fillna(
-            df_acad.get("도로명주소", pd.Series(dtype=str)).apply(self.normalize_dong)
+        fig_bar.update_layout(
+            barmode="group",
+            height=420,
+            margin=dict(l=10, r=10, t=20, b=20),
+            legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1),
         )
-        s_acad = df_acad.dropna(subset=["동"]).groupby("동").size().rename("학원교습소")
+        st.plotly_chart(fig_bar, width="stretch")
 
-        df_school = self._read_table_safe(self._find_first_file("학교"))
-        df_school["동"] = df_school.apply(lambda r: self._nearest_dong(r.get("위도"), r.get("경도")), axis=1)
-        s_school = df_school.dropna(subset=["동"]).groupby("동").size().rename("학교")
+    with c2:
+        st.markdown("#### 마포구 동별 가성비 분포 지도")
+        map_df = view_df.dropna(subset=["lat", "lon"]).copy()
+        map_df["마커크기"] = map_df["가성비지수"].clip(lower=1.0)
+        fig_map = px.scatter_map(
+            map_df,
+            lat="lat",
+            lon="lon",
+            size="마커크기",
+            color="예산충족",
+            hover_name="동",
+            hover_data={
+                "적용주거비(만원)": True,
+                "기준월주거비(만원)": True,
+                "인프라종합점수": True,
+                "가성비지수": True,
+                "마커크기": False,
+                "lat": False,
+                "lon": False,
+            },
+            color_discrete_map={"예산 내": "#2563EB", "예산 초과": "#EF4444"},
+            zoom=12.3,
+            height=420,
+        )
+        fig_map.update_layout(
+            map_style="carto-positron",
+            margin=dict(l=0, r=0, t=10, b=0),
+        )
+        st.plotly_chart(fig_map, width="stretch")
 
-        df_park = self._read_table_safe(self._find_first_file("체육시설"))
-        dong_col = "동명" if "동명" in df_park.columns else df_park.columns[-1]
-        df_park["동"] = df_park[dong_col].apply(self.normalize_dong)
-        s_park = df_park.dropna(subset=["동"]).groupby("동").size().rename("공원체육시설")
+with tab2:
+    st.markdown("#### 상위 5개 동 세부 지표 비교 (레이더 차트)")
+    top5 = view_df.head(5)
+    categories = ["쇼핑점수", "교육점수", "여가점수", "복지점수", "인구대비인프라점수"]
+    fig_radar = go.Figure()
+    for _, r in top5.iterrows():
+        vals = [r[c] for c in categories]
+        fig_radar.add_trace(
+            go.Scatterpolar(
+                r=vals + [vals[0]],
+                theta=["쇼핑·생활", "교육·학습", "여가·체육", "돌봄·복지", "인구대비 체감", "쇼핑·생활"],
+                fill="toself",
+                name=f"{int(r['순위'])}위 {r['동']}",
+            )
+        )
+    fig_radar.update_layout(
+        polar=dict(radialaxis=dict(visible=True, range=[0, 100])),
+        height=450,
+        margin=dict(l=40, r=40, t=30, b=30),
+    )
+    st.plotly_chart(fig_radar, width="stretch")
 
-        welfare_path = self._find_first_file("사회복지시설")
-        rows = []
-        with open(welfare_path, encoding="cp949", errors="replace") as f:
-            header_line = f.readline().strip()
-            header = header_line.split(",")
-            col_len = len(header)
-            for line in f:
-                raw = line.rstrip("\r\n")
-                if not raw.strip():
-                    continue
-                parts = raw.split(",")
-                if len(parts) > col_len and col_len >= 10:
-                    extra = len(parts) - col_len
-                    parts = parts[:8] + [",".join(parts[8 : 9 + extra])] + parts[9 + extra :]
-                if len(parts) < col_len:
-                    parts += [""] * (col_len - len(parts))
-                rows.append(parts[:col_len])
-        df_welfare = pd.DataFrame(rows, columns=header)
-        addr_col = "시설주소" if "시설주소" in df_welfare.columns else header[-1]
-        df_welfare["동"] = df_welfare[addr_col].apply(self.normalize_dong)
-        s_welfare = df_welfare.dropna(subset=["동"]).groupby("동").size().rename("사회복지시설")
-
-        s_apt_sale = self._aggregate_real_estate("아파트 매매가", ("거래금액", "매매가"), "아파트매매중위(만원)")
-        s_apt_rent = self._aggregate_real_estate("아파트 전월세", ("보증금", "전세", "월세"), "아파트전월세기준(만원)")
-        s_vil_sale = self._aggregate_real_estate("연립.다세대 매매가", ("거래금액", "매매가"), "연립다세대매매중위(만원)")
-        s_vil_rent = self._aggregate_real_estate("연립.다세대 전월세", ("보증금", "전세", "월세"), "연립다세대전월세기준(만원)")
-        s_pop = self._load_population()
-
-        df = pd.DataFrame({"동": list(MAPO_DONGS.keys())})
-        df["기준월주거비(만원)"] = df["동"].map(MAPO_DONGS)
-        for s in (s_store, s_acad, s_school, s_park, s_welfare):
-            df = df.merge(s, on="동", how="left")
-
-        cols = ["대규모점포", "학원교습소", "학교", "공원체육시설", "사회복지시설"]
-        df[cols] = df[cols].fillna(0).astype(int)
-        df["교육인프라(환산)"] = df["학교"] * 15 + df["학원교습소"]
-
-        for extra_s in (s_apt_sale, s_apt_rent, s_vil_sale, s_vil_rent, s_pop):
-            if not extra_s.empty:
-                df = df.merge(extra_s, on="동", how="left")
-
-        return df
+with tab3:
+    st.markdown("#### 전체 행정동 세부 지표 및 시설 수")
+    show_cols = [
+        "순위",
+        "동",
+        "적용주거비(만원)",
+        "기준월주거비(만원)",
+        "예산충족",
+        "인프라종합점수",
+        "인구대비인프라점수",
+        "가성비지수",
+        "인구수",
+        "아파트매매중위(만원)",
+        "아파트전월세기준(만원)",
+        "연립다세대매매중위(만원)",
+        "연립다세대전월세기준(만원)",
+        "대규모점포",
+        "학원교습소",
+        "학교",
+        "공원체육시설",
+        "사회복지시설",
+    ]
+    available_cols = [col for col in show_cols if col in view_df.columns]
+    st.dataframe(view_df[available_cols], width="stretch", hide_index=True)
