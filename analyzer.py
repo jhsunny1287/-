@@ -38,7 +38,7 @@ class MapoDataProcessor:
             with zipfile.ZipFile(zip_path, "r") as zf:
                 zf.extractall(extract_dir)
 
-    def _find_files(self, keyword: str = "", folder_hint: str | None = None, exts=(".csv", ".xlsx", ".xls")) -> list[str]:
+    def _find_files(self, keyword: str = "", folder_hint=None, exts=(".csv", ".xlsx", ".xls")):
         matched = []
         for root, _, files in os.walk(self.base_dir):
             if folder_hint and folder_hint not in root:
@@ -51,7 +51,7 @@ class MapoDataProcessor:
                     matched.append(os.path.join(root, fname))
         return matched
 
-    def _find_first_file(self, keyword: str, folder_hint: str | None = None) -> str:
+    def _find_first_file(self, keyword: str, folder_hint=None) -> str:
         files = self._find_files(keyword=keyword, folder_hint=folder_hint)
         if not files:
             raise FileNotFoundError(f"'{keyword}' 관련 파일을 찾을 수 없습니다.")
@@ -108,7 +108,7 @@ class MapoDataProcessor:
         target = np.array([float(lat), float(lon)], dtype=float)
         return dongs[int(np.argmin(np.linalg.norm(coords - target, axis=1)))]
 
-    def _aggregate_real_estate(self, folder_hint: str, value_keywords: tuple[str, ...], out_col: str) -> pd.Series:
+    def _aggregate_real_estate(self, folder_hint: str, value_keywords: tuple, out_col: str) -> pd.Series:
         files = self._find_files(keyword="", folder_hint=folder_hint)
         if not files:
             return pd.Series(dtype=float, name=out_col)
@@ -175,19 +175,4 @@ class MapoDataProcessor:
         s_school = df_school.dropna(subset=["동"]).groupby("동").size().rename("학교")
 
         df_park = self._read_table_safe(self._find_first_file("체육시설"))
-        dong_col = "동명" if "동명" in df_park.columns else df_park.columns[-1]
-        df_park["동"] = df_park[dong_col].apply(self.normalize_dong)
-        s_park = df_park.dropna(subset=["동"]).groupby("동").size().rename("공원체육시설")
-
-        welfare_path = self._find_first_file("사회복지시설")
-        rows = []
-        with open(welfare_path, encoding="cp949", errors="replace") as f:
-            header_line = f.readline().strip()
-            header = header_line.split(",")
-            col_len = len(header)
-            for line in f:
-                raw = line.rstrip("\r\n")
-                if not raw.strip():
-                    continue
-                parts = raw.split(",")
-                if
+        dong_col
