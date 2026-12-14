@@ -6,7 +6,7 @@ from analyzer import MapoDataProcessor, QualityOfLifeAnalyzer, DONG_COORDS
 
 st.set_page_config(
     page_title="마포구 주거비 대비 삶의 질 분석",
-    page_icon="🏙️",
+    page_icon=":cityscape:",
     layout="wide",
     initial_sidebar_state="expanded",
 )
@@ -81,7 +81,7 @@ BANNER_CSS = """
 
 BANNER_HTML = """
 <div class="main-banner">
-    <h1>🏙️ 공공데이터 기반 마포구 주거비 대비 삶의 질 분석</h1>
+    <h1>공공데이터 기반 마포구 주거비 대비 삶의 질 분석</h1>
     <p>팀 코드에러 · 서울시 마포구 생활 인프라(쇼핑·교육·여가·복지) · 실거래가 · 동별인구 시뮬레이터</p>
 </div>
 """
@@ -103,3 +103,111 @@ def get_best_infrastructure_tag(row: pd.Series) -> str:
         "여가·체육 우수": row["여가점수"],
         "복지 우수": row["복지점수"],
         "인구대비 체감 우수": row.get("인구대비인프라점수", 50.0),
+    }
+    return max(scores, key=scores.get)
+
+
+try:
+    raw_df = load_mapo_dataset()
+    analyzer = QualityOfLifeAnalyzer(raw_df)
+except Exception as e:
+    st.error(f"데이터 로드 중 오류가 발생했습니다: {e}")
+    st.stop()
+
+with st.sidebar:
+    st.header("내 조건 및 우선순위")
+    budget = st.slider(
+        "희망 최대 월 주거비 (만원)",
+        min_value=75,
+        max_value=130,
+        value=100,
+        step=5,
+    )
+
+    st.markdown("---")
+    st.subheader("생활 인프라 중요도 (0~10)")
+    w_shop = st.slider("쇼핑·생활 (대규모점포)", 0, 10, 5)
+    w_edu = st.slider("교육·학습 (학교·학원)", 0, 10, 8)
+    w_park = st.slider("여가·건강 (공원체육시설)", 0, 10, 6)
+    w_wel = st.slider("돌봄·복지 (사회복지시설)", 0, 10, 4)
+
+    st.markdown("---")
+    st.subheader("인구·실거래가 반영 설정")
+    pop_weight = st.slider("인구 대비 인프라 체감 반영", 0.0, 0.6, 0.2, step=0.05)
+    real_estate_blend = st.slider("실거래가 주거비 반영 비중", 0.0, 1.0, 0.4, step=0.1)
+
+    st.markdown("---")
+    only_within = st.checkbox("예산 내 지역만 필터링해서 보기", value=False)
+
+weights = {
+    "쇼핑": w_shop,
+    "교육": w_edu,
+    "여가": w_park,
+    "복지": w_wel,
+}
+
+try:
+    result_df = analyzer.evaluate(
+        weights,
+        float(budget),
+        pop_weight=pop_weight,
+        real_estate_blend=real_estate_blend,
+    )
+    low_df = analyzer.evaluate(
+        weights,
+        float(max(75, budget - 15)),
+        pop_weight=pop_weight,
+        real_estate_blend=real_estate_blend,
+    )
+    high_df = analyzer.evaluate(
+        weights,
+        float(budget + 15),
+        pop_weight=pop_weight,
+        real_estate_blend=real_estate_blend,
+    )
+except ValueError as ve:
+    st.warning(str(ve))
+    st.stop()
+
+if only_within:
+    view_df = result_df[result_df["예산충족"] == "예산 내"].reset_index(drop=True)
+else:
+    view_df = result_df.copy()
+
+if view_df.empty:
+    st.info("선택한 월 주거비 예산 조건에 맞는 행정동이 없습니다. 예산을 늘리거나 필터를 해제해 보세요.")
+    st.stop()
+
+coords = view_df["동"].map(lambda d: DONG_COORDS.get(d, (None, None)))
+view_df["lat"] = coords.map(lambda c: c[0])
+view_df["lon"] = coords.map(lambda c: c[1])
+
+st.subheader("내 조건 맞춤 추천 TOP 3")
+top3 = view_df.head(3)
+cols = st.columns(len(top3))
+medals = [
+    "1위 추천",
+    "2위 추천",
+    "3위 추천",
+]
+
+for idx, (_, row) in enumerate(top3.iterrows()):
+    card_cls = "rank-card gold" if idx == 0 else "rank-card"
+    best_tag = get_best_infrastructure_tag(row)
+    infra_score = row["인프라종합점수"]
+    applied_rent = row["적용주거비(만원)"]
+    card_html = (
+        f'<div class="{card_cls}">'
+        f'<span class="rank-badge">{medals[idx]} · {row["예산충족"]} · {best_tag}</span>'
+        f'<div class="rank-title">{row["동"]}</div>'
+        f'<div class="rank-score">가성비 {row["가성비지수"]}점</div>'
+        f'<div class="rank-sub">'
+        f"인프라 종합 <b>{infra_score}점</b> · 적용 주거비 <b>{applied_rent}만 원</b>"
+        f"</div></div>"
+    )
+    with cols[idx]:
+        st.markdown(card_html, unsafe_allow_html=True)
+
+st.write("")
+low_top = low_df.iloc[0]["동"]
+cur_top = result_df.
