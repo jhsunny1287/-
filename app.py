@@ -6,7 +6,7 @@ from analyzer import MapoDataProcessor, QualityOfLifeAnalyzer, DONG_COORDS
 
 st.set_page_config(
     page_title="마포구 주거비 대비 삶의 질 분석",
-    page_icon=":cityscape:",
+    page_icon="🏙️",
     layout="wide",
     initial_sidebar_state="expanded",
 )
@@ -81,7 +81,7 @@ BANNER_CSS = """
 
 BANNER_HTML = """
 <div class="main-banner">
-    <h1>공공데이터 기반 마포구 주거비 대비 삶의 질 분석</h1>
+    <h1>🏙️ 공공데이터 기반 마포구 주거비 대비 삶의 질 분석</h1>
     <p>팀 코드에러 · 서울시 마포구 생활 인프라(쇼핑·교육·여가·복지) · 실거래가 · 동별인구 시뮬레이터</p>
 </div>
 """
@@ -115,7 +115,7 @@ except Exception as e:
     st.stop()
 
 with st.sidebar:
-    st.header("내 조건 및 우선순위")
+    st.header("🎛️ 내 조건 및 우선순위")
     budget = st.slider(
         "희망 최대 월 주거비 (만원)",
         min_value=75,
@@ -126,15 +126,15 @@ with st.sidebar:
 
     st.markdown("---")
     st.subheader("생활 인프라 중요도 (0~10)")
-    w_shop = st.slider("쇼핑·생활 (대규모점포)", 0, 10, 5)
-    w_edu = st.slider("교육·학습 (학교·학원)", 0, 10, 8)
-    w_park = st.slider("여가·건강 (공원체육시설)", 0, 10, 6)
-    w_wel = st.slider("돌봄·복지 (사회복지시설)", 0, 10, 4)
+    w_shop = st.slider("🛒 쇼핑·생활 (대규모점포)", 0, 10, 5)
+    w_edu = st.slider("🎓 교육·학습 (학교·학원)", 0, 10, 8)
+    w_park = st.slider("🏃 여가·건강 (공원체육시설)", 0, 10, 6)
+    w_wel = st.slider("🤝 돌봄·복지 (사회복지시설)", 0, 10, 4)
 
     st.markdown("---")
     st.subheader("인구·실거래가 반영 설정")
-    pop_weight = st.slider("인구 대비 인프라 체감 반영", 0.0, 0.6, 0.2, step=0.05)
-    real_estate_blend = st.slider("실거래가 주거비 반영 비중", 0.0, 1.0, 0.4, step=0.1)
+    pop_weight = st.slider("👥 인구 대비 인프라 체감 반영", 0.0, 0.6, 0.2, step=0.05)
+    real_estate_blend = st.slider("🏠 실거래가 주거비 반영 비중", 0.0, 1.0, 0.4, step=0.1)
 
     st.markdown("---")
     only_within = st.checkbox("예산 내 지역만 필터링해서 보기", value=False)
@@ -182,13 +182,13 @@ coords = view_df["동"].map(lambda d: DONG_COORDS.get(d, (None, None)))
 view_df["lat"] = coords.map(lambda c: c[0])
 view_df["lon"] = coords.map(lambda c: c[1])
 
-st.subheader("내 조건 맞춤 추천 TOP 3")
+st.subheader("🏆 내 조건 맞춤 추천 TOP 3")
 top3 = view_df.head(3)
 cols = st.columns(len(top3))
 medals = [
-    "1위 추천",
-    "2위 추천",
-    "3위 추천",
+    "🥇 1위 추천",
+    "🥈 2위 추천",
+    "🥉 3위 추천",
 ]
 
 for idx, (_, row) in enumerate(top3.iterrows()):
@@ -210,4 +210,5 @@ for idx, (_, row) in enumerate(top3.iterrows()):
 
 st.write("")
 low_top = low_df.iloc[0]["동"]
-cur_top = result_df.
+cur_top = result_df.iloc[0]["동"]
+high_
